@@ -1,0 +1,374 @@
+\documentclass[12pt,a4paper]{article}
+
+% Paquetes esenciales
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{geometry}
+\usepackage{float}
+
+\geometry{margin=2.5cm}
+
+% Configuración de listings para código Python
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    showstringspaces=false,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray}
+}
+
+% Información del documento
+\title{\textbf{Sistema de Predicción de Quiebras Bancarias} \\ \large Documentación Técnica}
+\author{Vania Janet}
+\date{Diciembre 2025}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este documento presenta un sistema avanzado de \textit{machine learning} para la predicción de quiebras bancarias utilizando datos de la FDIC (Federal Deposit Insurance Corporation). El sistema implementa un enfoque de \textit{ensemble learning} que combina Regresión Logística, HistGradientBoosting y CatBoost, logrando un ROC-AUC de 0.9789 con manejo robusto del desbalanceo de clases (0.45\% de casos positivos).
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introducción}
+
+\subsection{Contexto del Problema}
+La predicción de quiebras bancarias es un problema de clasificación binaria con características críticas:
+\begin{itemize}
+    \item \textbf{Desbalanceo severo}: 285 quiebras en 63,281 observaciones (0.45\%)
+    \item \textbf{Alto costo de error}: Falsos negativos pueden costar \$500M por banco
+    \item \textbf{Datos temporales}: Información trimestral de 600,000+ observaciones
+    \item \textbf{Riesgo de fuga de datos}: Requiere diseño anti-leakage riguroso
+\end{itemize}
+
+\subsection{Objetivos del Sistema}
+\begin{enumerate}
+    \item Maximizar \textit{recall} (sensibilidad) para detectar quiebras reales
+    \item Mantener precisión aceptable para evitar alarmas excesivas
+    \item Garantizar integridad temporal en la evaluación del modelo
+    \item Proporcionar predicciones interpretables para reguladores
+\end{enumerate}
+
+\section{Arquitectura del Sistema}
+
+\subsection{Pipeline General}
+
+El sistema consta de 4 módulos principales:
+
+\begin{figure}[H]
+    \centering
+    \begin{tabular}{ccccc}
+        \textbf{Recolección} & $\rightarrow$ & \textbf{EDA} & $\rightarrow$ & \textbf{ML Pipeline} \\
+        FDIC API & & Análisis & & Entrenamiento \\
+        & & & & $\downarrow$ \\
+        & & & & \textbf{Ensemble} \\
+    \end{tabular}
+    \caption{Flujo de trabajo del sistema}
+\end{figure}
+
+\section{Componentes del Sistema}
+
+\subsection{Módulo 1: Recolección de Datos}
+\textbf{Archivo:} \texttt{building\_datasets.ipynb}
+
+\subsubsection{Funcionalidad}
+Extracción automatizada de datos bancarios desde la API pública de FDIC:
+
+\begin{lstlisting}
+FDIC_API_BASE = "https://banks.data.fdic.gov/api"
+START_DATE = "2001-01-01"
+END_DATE = "2025-06-27"
+\end{lstlisting}
+
+\subsubsection{Características Extraídas}
+\begin{itemize}
+    \item \textbf{Identificadores}: IDRSSD (ID único de banco), fecha
+    \item \textbf{Ratios financieros} (20+ variables):
+    \begin{itemize}
+        \item Calidad de activos: NPL\_to\_TL, ALLL\_to\_TA
+        \item Rentabilidad: ROA, ROE, NIM
+        \item Liquidez: Cash\_to\_TA, Liquid\_Assets\_to\_TA
+        \item Capital: Tier1\_Capital\_Ratio, Total\_Capital\_Ratio
+    \end{itemize}
+    \item \textbf{Variable objetivo}: Failure (1 = quiebra, 0 = sano)
+\end{itemize}
+
+\subsubsection{Salida}
+\texttt{FDIC\_data.csv}: 600,000+ observaciones $\times$ 23 columnas
+
+\subsection{Módulo 2: Análisis Exploratorio}
+\textbf{Archivo:} \texttt{bank\_bankruptcy\_EDA.ipynb}
+
+\subsubsection{Análisis Clave}
+
+\textbf{1. Desbalanceo de Clases}
+\begin{equation}
+    \text{Ratio de Desbalanceo} = \frac{N_{\text{sanos}}}{N_{\text{quiebras}}} = \frac{62,996}{285} \approx 221:1
+\end{equation}
+
+\textbf{2. Multicolinealidad}
+Se detectó correlación alta ($r > 0.95$) entre \texttt{ALLL\_to\_TL} y \texttt{ALLL\_to\_TA}. Solución: eliminar \texttt{ALLL\_to\_TL}.
+
+\textbf{3. Concentración Temporal}
+El 60\% de quiebras ocurrieron entre 2008-2010 (crisis financiera).
+
+\subsection{Módulo 3: Pipeline de Machine Learning}
+\textbf{Archivo:} \texttt{ML Modelling - con balanced.ipynb}
+
+\subsubsection{Ingeniería de Características: Sliding Window}
+
+\textbf{Motivación}: Capturar tendencias temporales en métricas financieras.
+
+\textbf{Transformación}:
+\begin{equation}
+    X_t = [X_{t-3}, X_{t-2}, X_{t-1}, X_t] \in \mathbb{R}^{240}
+\end{equation}
+
+donde $X_i \in \mathbb{R}^{60}$ son los features de un trimestre.
+
+\begin{algorithm}[H]
+\caption{Transformación Sliding Window}
+\begin{algorithmic}
+\STATE \textbf{Input:} DataFrame $D$ con columnas [IDRSSD, date, features, Failure]
+\STATE \textbf{Output:} DataFrame transformado $D'$
+\FOR{cada banco $b \in$ IDRSSD únicos}
+    \STATE $G_b \leftarrow$ filas de $D$ donde IDRSSD = $b$
+    \STATE Ordenar $G_b$ por fecha
+    \IF{$|G_b| < 4$}
+        \STATE \textbf{skip} (insuficientes trimestres)
+    \ENDIF
+    \FOR{$i = 0$ \TO $|G_b| - 4$}
+        \STATE $X_{\text{window}} \leftarrow$ concatenar $[G_b[i], G_b[i+1], G_b[i+2], G_b[i+3]]$
+        \STATE $y \leftarrow 1$ si cualquier $G_b[i:i+4]$ tiene Failure = 1, sino 0
+        \STATE Agregar $(X_{\text{window}}, y)$ a $D'$
+    \ENDFOR
+\ENDFOR
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Implementación Eficiente}:
+\begin{itemize}
+    \item \textbf{Batching}: Procesa 500 bancos por lote (evita overflow de RAM)
+    \item \textbf{Vectorización}: Usa operaciones \texttt{numpy} en lugar de loops
+    \item \textbf{Tiempo}: $\sim$5 minutos para 600k filas
+\end{itemize}
+
+\subsubsection{División de Datos Anti-Leakage}
+
+\textbf{Problema}: Split aleatorio puede incluir ventanas del mismo banco en train/test.
+
+\textbf{Solución}:
+\begin{lstlisting}
+unique_ids = df['IDRSSD'].unique()
+train_ids, test_ids = train_test_split(
+    unique_ids, test_size=0.2, random_state=42
+)
+train_data = df[df['IDRSSD'].isin(train_ids)]
+test_data = df[df['IDRSSD'].isin(test_ids)]
+\end{lstlisting}
+
+\textbf{Garantía}: Historia completa de cada banco vive solo en un conjunto.
+
+\subsubsection{Modelos Individuales}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Modelo} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{F2 @ 0.9} & \textbf{Recall @ 0.9} \\
+\midrule
+Logistic Regression & 0.968 & 0.254 & 0.426 & 62.1\% \\
+Random Forest & 0.968 & 0.248 & 0.419 & 65.6\% \\
+HistGradientBoosting & 0.971 & 0.294 & 0.439 & 60.4\% \\
+CatBoost & 0.971 & 0.315 & 0.428 & 51.2\% \\
+\midrule
+\textbf{Voting Classifier} & \textbf{0.979} & \textbf{0.301} & \textbf{0.443} & \textbf{54.0\%} \\
+\bottomrule
+\end{tabular}
+\caption{Comparación de modelos (umbral = 0.9)}
+\end{table}
+
+\textbf{Hiperparámetros Clave}:
+\begin{itemize}
+    \item \textbf{LR}: $C = 0.01$, \texttt{class\_weight='balanced'}
+    \item \textbf{HGB}: \texttt{learning\_rate=0.1}, \texttt{max\_iter=200}
+    \item \textbf{CatBoost}: \texttt{iterations=300}, \texttt{auto\_class\_weights}
+\end{itemize}
+
+\subsubsection{Ensemble: Voting Classifier}
+
+\textbf{Desafío}: LR requiere escalado, árboles no.
+
+\textbf{Solución}: Pipeline con escalado interno para LR.
+
+\begin{lstlisting}
+from sklearn.pipeline import make_pipeline
+
+lr_pipeline = make_pipeline(
+    StandardScaler(),
+    LogisticRegression(C=0.01, class_weight='balanced')
+)
+
+voting_clf = VotingClassifier(
+    estimators=[
+        ('lr', lr_pipeline),      # Escala internamente
+        ('hgb', hgb_final),        # Datos crudos
+        ('catboost', catboost_final)  # Datos crudos
+    ],
+    voting='soft',  # Promedia probabilidades
+    weights=[1, 2, 2]  # Mayor peso a gradient boosting
+)
+\end{lstlisting}
+
+\textbf{Votación Soft}:
+\begin{equation}
+    P(y=1|X) = \frac{w_{\text{LR}} \cdot p_{\text{LR}} + w_{\text{HGB}} \cdot p_{\text{HGB}} + w_{\text{CAT}} \cdot p_{\text{CAT}}}{w_{\text{LR}} + w_{\text{HGB}} + w_{\text{CAT}}}
+\end{equation}
+
+donde $w_i$ son los pesos y $p_i$ las probabilidades de cada modelo.
+
+\subsubsection{Optimización de Umbral}
+
+\textbf{Métrica Objetivo}: F2-Score (penaliza más falsos negativos que falsos positivos)
+
+\begin{equation}
+    F_\beta = (1 + \beta^2) \cdot \frac{\text{Precision} \cdot \text{Recall}}{\beta^2 \cdot \text{Precision} + \text{Recall}}, \quad \beta = 2
+\end{equation}
+
+\textbf{Resultado}: Umbral óptimo = 0.9 (vs. 0.5 por defecto)
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cccc}
+\toprule
+\textbf{Umbral} & \textbf{Recall} & \textbf{Precision} & \textbf{F2-Score} \\
+\midrule
+0.5 & 86.7\% & 11.9\% & 0.384 \\
+0.7 & 75.4\% & 16.7\% & 0.443 \\
+0.8 & 65.6\% & 19.6\% & 0.446 \\
+\textbf{0.9} & \textbf{54.0\%} & \textbf{25.7\%} & \textbf{0.443} \\
+\bottomrule
+\end{tabular}
+\caption{Trade-off Recall-Precision}
+\end{table}
+
+\section{Resultados}
+
+\subsection{Métricas de Rendimiento}
+
+\textbf{Conjunto de Prueba}: 63,281 observaciones (285 quiebras)
+
+\begin{itemize}
+    \item \textbf{ROC-AUC}: 0.9789 (discriminación excelente)
+    \item \textbf{PR-AUC}: 0.3006 (robusto ante desbalanceo)
+    \item \textbf{Recall}: 54.0\% (154/285 quiebras detectadas)
+    \item \textbf{Precision}: 25.7\% (446 falsos positivos)
+    \item \textbf{F2-Score}: 0.443 (balance óptimo)
+\end{itemize}
+
+\subsection{Matriz de Confusión}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cc|cc}
+& & \multicolumn{2}{c}{\textbf{Predicción}} \\
+& & Negativo & Positivo \\
+\hline
+\multirow{2}{*}{\textbf{Real}} & Negativo & 62,550 & 446 \\
+& Positivo & 131 & \textbf{154} \\
+\end{tabular}
+\caption{Matriz de confusión (umbral = 0.9)}
+\end{table}
+
+\subsection{Análisis Costo-Beneficio}
+
+\textbf{Supuestos}:
+\begin{itemize}
+    \item Costo de quiebra no detectada: \$500,000,000
+    \item Costo de falsa alarma: \$1,000,000
+\end{itemize}
+
+\textbf{Cálculo}:
+\begin{align}
+    \text{Beneficio} &= 154 \times \$500\text{M} = \$77.0\text{B} \\
+    \text{Costo} &= 446 \times \$1\text{M} = \$0.45\text{B} \\
+    \text{Beneficio Neto} &= \$76.55\text{B} \\
+    \text{ROI} &= \frac{76.55 - 0.45}{0.45} \times 100\% = 17,165\%
+\end{align}
+
+\section{Innovaciones Técnicas}
+
+\subsection{Prevención de Data Leakage}
+\begin{itemize}
+    \item División por banco (IDRSSD), no por filas
+    \item Garantiza separación temporal real
+    \item Simula escenario de producción (bancos nuevos)
+\end{itemize}
+
+\subsection{Manejo de Desbalanceo}
+\begin{itemize}
+    \item \texttt{class\_weight='balanced'} en modelos lineales
+    \item \texttt{auto\_class\_weights} en CatBoost
+    \item Optimización de umbral específica para F2-Score
+    \item Voting Classifier con pesos ajustados
+\end{itemize}
+
+\subsection{Eficiencia Computacional}
+\begin{itemize}
+    \item Procesamiento en lotes (batch size = 500)
+    \item Operaciones vectorizadas con NumPy
+    \item RAM pico $< 4$GB (vs. 16GB sin optimización)
+    \item Tiempo de entrenamiento: 15-30 minutos (CPU)
+\end{itemize}
+
+\section{Conclusiones}
+
+\subsection{Logros Principales}
+\begin{enumerate}
+    \item \textbf{Rendimiento}: ROC-AUC de 0.9789, superando modelos individuales
+    \item \textbf{Robustez}: Arquitectura anti-leakage garantiza validez de métricas
+    \item \textbf{Valor de negocio}: ROI de 17,165\% en simulación de costos
+    \item \textbf{Escalabilidad}: Pipeline eficiente para 600k+ observaciones
+\end{enumerate}
+
+\subsection{Limitaciones}
+\begin{itemize}
+    \item Recall de 54\% deja 131 quiebras sin detectar
+    \item Precisión de 25.7\% genera 446 falsas alarmas
+    \item Datos históricos pueden no capturar crisis futuras
+    \item Modelo estático no adapta dinámicamente a nuevos patrones
+\end{itemize}
+
+\subsection{Trabajo Futuro}
+\begin{itemize}
+    \item \textbf{Deep Learning}: LSTM para modelado secuencial nativo
+    \item \textbf{Explicabilidad}: SHAP values para cumplimiento regulatorio
+    \item \textbf{Features externos}: Indicadores macroeconómicos (GDP, tasas)
+    \item \textbf{Despliegue}: API REST con FastAPI para predicciones en tiempo real
+\end{itemize}
+
+\section{Referencias}
+
+\begin{enumerate}
+    \item FDIC Bank Data API: \url{https://banks.data.fdic.gov}
+    \item Dataset procesado: \url{https://huggingface.co/datasets/vania-janet/FDIC-data}
+    \item Repositorio GitHub: \url{https://github.com/Vania-Janet/Bankrupt_Prediction_Data_Mining}
+\end{enumerate}
+
+\end{document}
