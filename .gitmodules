@@ -1,0 +1,3 @@
+[submodule "article_project"]
+	path = article_project
+	url = https://github.com/Zahivc/Bank-Bankruptcy-Predictions.git
