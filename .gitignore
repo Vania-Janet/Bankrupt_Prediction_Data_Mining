@@ -59,11 +59,11 @@ ipython_config.py
 *.pth
 *.onnx
 
-# Data files (uncomment if you don't want to track large datasets)
-# *.csv
-# *.parquet
-# *.feather
-# data/
+# Data files (large datasets excluded from Git)
+FDIC_data.csv
+data/FDIC_data.csv
+*.parquet
+*.feather
 
 # CatBoost specific
 catboost_info/
