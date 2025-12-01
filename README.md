@@ -251,6 +251,32 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+### 📊 Obtaining the Dataset
+
+**Important**: `FDIC_data.csv` (136MB) is not included in this repository due to GitHub's file size limits.
+
+#### Option 1: Download from HuggingFace Hub (Recommended)
+
+```python
+from huggingface_hub import hf_hub_download
+
+file_path = hf_hub_download(
+    repo_id="vania-janet/FDIC-data",
+    filename="FDIC_data.csv",
+    repo_type="dataset",
+    local_dir="."
+)
+```
+
+#### Option 2: Build from Source
+
+```bash
+jupyter notebook building_datasets.ipynb
+# Follow the notebook instructions to query FDIC API
+```
+
+See [DATA_README.md](DATA_README.md) for detailed dataset information.
+
 ### Usage
 
 #### 1. Run Full Pipeline
