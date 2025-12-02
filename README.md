@@ -1,15 +1,15 @@
-# 🏦 Bank Bankruptcy Prediction System
+# Bank Bankruptcy Prediction System
 
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
 [![Scikit-learn](https://img.shields.io/badge/Scikit--learn-Latest-orange.svg)](https://scikit-learn.org/)
 [![CatBoost](https://img.shields.io/badge/CatBoost-Latest-yellow.svg)](https://catboost.ai/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-## 📋 Overview
+## Overview
 
 Advanced machine learning system for predicting bank failures using FDIC (Federal Deposit Insurance Corporation) data. This project implements a robust ensemble learning approach combining Logistic Regression, HistGradientBoosting, and CatBoost to achieve **97.89% ROC-AUC** with strong recall on the minority class (bank failures).
 
-### 🎯 Key Features
+### Key Features
 
 - **Anti-Leakage Architecture**: Bank ID-based data splitting prevents temporal data leakage
 - **Sliding Window Feature Engineering**: Captures quarterly trends across 4-period windows
@@ -19,47 +19,45 @@ Advanced machine learning system for predicting bank failures using FDIC (Federa
 
 ---
 
-## 🗂️ Project Structure
+## Project Structure
 
 ```
 Bankrupt_Prediction_Data_Mining/
 │
-├── FDIC_data.csv                          # Raw FDIC dataset (2001-2025)
-├── data/
-│   └── FDIC_data.csv                      # Processed dataset backup
+├── README.md                              # Project documentation
+├── LICENSE                                # MIT License
+├── requirements.txt                       # Python dependencies
+├── .env.example                           # Environment variables template
+├── .gitignore                             # Git ignore rules
 │
-├── bank_bankruptcy_EDA.ipynb              # Exploratory Data Analysis
-│   ├── Data profiling and statistics
-│   ├── Distribution analysis
-│   ├── Correlation matrices
-│   └── Feature importance exploration
+├── pipeline_notebooks/                    # Main analysis pipeline
+│   ├── 01-building_dataset.ipynb          # Data collection from FDIC API
+│   ├── 02-bank_bankruptcy_EDA.ipynb       # Exploratory Data Analysis
+│   ├── 03-ML_modelling.ipynb              # Model training & evaluation
+│   ├── 04-explainability.ipynb            # SHAP/LIME explanations
+│   ├── 05-svb_validation.ipynb            # Silicon Valley Bank case study
+│   │
+│   ├── data/                              # Datasets (not in git)
+│   │   ├── FDIC_data.csv                  # Main dataset (~136MB)
+│   │   ├── bank_names.csv                 # Bank ID to name mapping
+│   │   └── svb_historical_data.csv        # SVB validation data
+│   │
+│   └── models/                            # Trained models (not in git)
+│       ├── voting_clf.pkl                 # Ensemble classifier
+│       ├── X_train.pkl                    # Training features
+│       └── y_train.pkl                    # Training labels
 │
-├── building_datasets.ipynb                # Data Collection & Preparation
-│   ├── FDIC API integration
-│   ├── Data extraction (2001-2025)
-│   ├── Feature engineering
-│   └── Dataset assembly
-│
-├── ML Modelling - con balanced.ipynb      # Main ML Pipeline
-│   ├── Sliding window transformation
-│   ├── Model training (LR, RF, HGB, CatBoost)
-│   ├── Ensemble creation (Voting Classifier)
-│   ├── Threshold optimization
-│   └── Cost-benefit analysis
-│
-├── hugging_face_upload.py                 # Dataset Publication
-│   └── Uploads processed data to HuggingFace Hub
-│
-├── test.py                                # Unit tests and validation
-│
-└── README.md                              # This file
+└── scripts/                               # Utility scripts
+    ├── hugging_face_upload.py             # Upload dataset to HF Hub
+    ├── fetch_bank_names.py                # Download bank names from FDIC
+    └── download_svb_data.py               # Download SVB historical data
 ```
 
 ---
 
-## 🔧 System Components
+## System Components
 
-### 1️⃣ **Data Collection** (`building_datasets.ipynb`)
+### 1. **Data Collection** (`01-building_dataset.ipynb`)
 
 **Purpose**: Automated extraction and preprocessing of FDIC banking data.
 
@@ -77,7 +75,7 @@ Bankrupt_Prediction_Data_Mining/
 
 ---
 
-### 2️⃣ **Exploratory Analysis** (`bank_bankruptcy_EDA.ipynb`)
+### 2. **Exploratory Analysis** (`02-bank_bankruptcy_EDA.ipynb`)
 
 **Purpose**: Deep dive into data characteristics and patterns.
 
@@ -104,11 +102,11 @@ Bankrupt_Prediction_Data_Mining/
 
 ---
 
-### 3️⃣ **Machine Learning Pipeline** (`ML Modelling - con balanced.ipynb`)
+### 3. **Machine Learning Pipeline** (`03-ML_modelling.ipynb`)
 
 **Purpose**: Complete ML workflow from feature engineering to ensemble deployment.
 
-#### 🔹 **Data Preparation**
+#### Data Preparation
 
 **Sliding Window Transformation** (`create_data_batched`):
 ```
@@ -127,7 +125,7 @@ Label:      1 if ANY quarter shows failure, else 0
 - Vectorized operations for efficiency
 - Handles 600k+ records without memory overflow
 
-#### 🔹 **Models Implemented**
+#### Models Implemented
 
 | Model | Type | Key Parameters | ROC-AUC | F2-Score @ 0.9 |
 |-------|------|----------------|---------|----------------|
@@ -135,9 +133,9 @@ Label:      1 if ANY quarter shows failure, else 0
 | **Random Forest** | Tree Ensemble | `n_estimators=300`, `max_depth=20` | 0.968 | 0.419 |
 | **HistGradientBoosting** | Gradient Boosting | `learning_rate=0.1`, `max_iter=200` | 0.971 | 0.439 |
 | **CatBoost** | Gradient Boosting | `iterations=300`, `auto_class_weights` | 0.971 | 0.428 |
-| **🏆 Voting Classifier** | Ensemble | LR+HGB+CAT, weights=[1,2,2] | **0.979** | **0.443** |
+| **Voting Classifier** | Ensemble | LR+HGB+CAT, weights=[1,2,2] | **0.979** | **0.443** |
 
-#### 🔹 **Ensemble Architecture**
+#### Ensemble Architecture
 
 **Design Decision**: Mixed Scaling Strategy
 - **Problem**: LR requires scaled features, tree models don't
@@ -163,7 +161,7 @@ voting_clf = VotingClassifier(
 )
 ```
 
-#### 🔹 **Threshold Optimization**
+#### Threshold Optimization
 
 **Strategy**: F2-Score Maximization (β=2)
 - **Why F2?**: Weights recall 4× more than precision
@@ -177,7 +175,29 @@ voting_clf = VotingClassifier(
 
 ---
 
-### 4️⃣ **Dataset Publication** (`hugging_face_upload.py`)
+### 4. **Explainability** (`04-explainability.ipynb`)
+
+**Purpose**: Interpret model predictions using modern XAI techniques.
+
+**Methods Implemented**:
+- **SHAP**: Global and local feature importance
+- **LIME**: Instance-level explanations
+- **LLM Integration**: Natural language explanations (requires OpenAI API key)
+
+---
+
+### 5. **Real-World Validation** (`05-svb_validation.ipynb`)
+
+**Purpose**: Validate model on Silicon Valley Bank (failed March 2023).
+
+**Key Results**:
+- First HIGH alert: September 2021 (80.5% probability)
+- **18 months before actual failure**
+- Model was trained WITHOUT SVB data (true out-of-sample test)
+
+---
+
+### 6. **Dataset Publication** (`scripts/hugging_face_upload.py`)
 
 **Purpose**: Share processed dataset with research community.
 
@@ -188,9 +208,9 @@ voting_clf = VotingClassifier(
 
 ---
 
-## 📊 Performance Summary
+## Performance Summary
 
-### 🎯 Final Model Metrics (Voting Classifier)
+### Final Model Metrics (Voting Classifier)
 
 | Metric | Value | Interpretation |
 |--------|-------|----------------|
@@ -200,7 +220,7 @@ voting_clf = VotingClassifier(
 | **Precision @ 0.9** | 25.7% | 1 in 4 alerts is a real failure |
 | **F2-Score** | 0.443 | Best balance for high-cost rare events |
 
-### 💰 Business Impact
+### Business Impact
 
 ```
 Assumptions:
@@ -208,9 +228,9 @@ Assumptions:
 - Cost of false alarm: $1,000,000
 
 Results (on 63,281 test observations):
-✅ Failures Detected: 154/285 (54.0%)
-⚠️ False Positives: 446
-❌ Failures Missed: 131
+Failures Detected: 154/285 (54.0%)
+False Positives: 446
+Failures Missed: 131
 
 Benefit:  154 × $500M = $77.0B
 Cost:     446 × $1M   = $0.45B
@@ -221,7 +241,7 @@ ROI:                    17,165%
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
 
@@ -251,7 +271,7 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 📊 Obtaining the Dataset
+### Obtaining the Dataset
 
 **Important**: `FDIC_data.csv` (136MB) is not included in this repository due to GitHub's file size limits.
 
@@ -319,7 +339,7 @@ jupyter notebook "bank_bankruptcy_EDA.ipynb"
 
 ---
 
-## 🧠 Technical Highlights
+## Technical Highlights
 
 ### Anti-Leakage Design
 
@@ -362,13 +382,13 @@ def create_data_batched(df, batch_size=500):
 
 ---
 
-## 📈 Model Comparison
+## Model Comparison
 
 ### ROC Curves
 
 ```
            LR    RF    HGB   CAT   VOTE
-ROC-AUC  0.968 0.968 0.971 0.971  0.979 ⭐
+ROC-AUC  0.968 0.968 0.971 0.971  0.979
 PR-AUC   0.254 0.248 0.294 0.315  0.301
 ```
 
@@ -379,13 +399,13 @@ PR-AUC   0.254 0.248 0.294 0.315  0.301
 | 0.5 | 86.7% | 11.9% | 0.384 |
 | 0.7 | 75.4% | 16.7% | 0.443 |
 | 0.8 | 65.6% | 19.6% | 0.446 |
-| **0.9** | **54.0%** | **25.7%** | **0.443** ⭐ |
+| **0.9** | **54.0%** | **25.7%** | **0.443** | |
 
 **Winner**: Threshold 0.9 - Best F2-Score with acceptable recall.
 
 ---
 
-## 🔬 Future Enhancements
+## Future Enhancements
 
 - [ ] **Deep Learning**: LSTM for sequential modeling of quarterly data
 - [ ] **Explainability**: SHAP values for regulatory compliance
@@ -396,7 +416,7 @@ PR-AUC   0.254 0.248 0.294 0.315  0.301
 
 ---
 
-## 📚 References
+## References
 
 - **FDIC Data**: [banks.data.fdic.gov](https://banks.data.fdic.gov)
 - **Dataset**: [HuggingFace Hub - vania-janet/FDIC-data](https://huggingface.co/datasets/vania-janet/FDIC-data)
@@ -404,20 +424,20 @@ PR-AUC   0.254 0.248 0.294 0.315  0.301
 
 ---
 
-## 👥 Contributors
+## Contributors
 
 - **Vania Janet** - *Lead Developer & Data Scientist*
   - GitHub: [@Vania-Janet](https://github.com/Vania-Janet)
 
 ---
 
-## 📄 License
+## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
 
-## 🙏 Acknowledgments
+## Acknowledgments
 
 - Federal Deposit Insurance Corporation (FDIC) for public data access
 - Scikit-learn and CatBoost communities for excellent documentation
@@ -425,7 +445,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ---
 
-## 📞 Contact
+## Contact
 
 For questions, suggestions, or collaboration opportunities:
 
@@ -437,8 +457,8 @@ For questions, suggestions, or collaboration opportunities:
 
 <div align="center">
 
-**⭐ If this project helped you, please star the repository! ⭐**
+**If this project helped you, please star the repository!**
 
-Made with ❤️ by Vania Janet
+Made with love by Vania Janet, Imanol Mendoza y Mauricio Acosta
 
 </div>

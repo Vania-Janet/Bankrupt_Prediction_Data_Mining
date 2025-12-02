@@ -30,5 +30,5 @@ api.upload_folder(
     repo_type="dataset",
 )
 
-print("✅ Dataset uploaded successfully!")
-print("📊 View at: https://huggingface.co/datasets/vania-janet/FDIC-data")
+print("Dataset uploaded successfully!")
+print("View at: https://huggingface.co/datasets/vania-janet/FDIC-data")
